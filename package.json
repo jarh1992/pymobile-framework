@@ -1,0 +1,30 @@
+{
+  "name": "pymobile-poc",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "PyMobile — Prueba de viabilidad Fase 1: Python (Pyodide/WASM) en WebView, offline, con SQLite y puente JS<->Python.",
+  "scripts": {
+    "assets": "node scripts/fetch-pyodide.mjs",
+    "bundle": "esbuild src/cap-bundle.js --bundle --format=iife --minify --outfile=web/assets/js/cap.bundle.js",
+    "build": "npm run assets && npm run bundle",
+    "measure": "node scripts/measure.mjs",
+    "serve": "node -e \"import('node:http').then(({default:h})=>import('node:fs').then(({promises:fs})=>import('node:path').then(({default:p})=>{const W=p.resolve('web');h.createServer(async(q,r)=>{try{let u=decodeURIComponent(q.url.split('?')[0]);if(u==='/')u='/index.html';const b=await fs.readFile(p.join(W,u));const m={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm','.zip':'application/zip','.py':'text/plain'};r.setHeader('Content-Type',m[p.extname(u)]||'application/octet-stream');r.end(b)}catch(e){r.statusCode=404;r.end('404')}}).listen(8000,()=>console.log('http://localhost:8000'))})))\"",
+    "test:py": "python3 tests/test_services.py"
+  },
+  "devDependencies": {
+    "bootstrap": "^5.3.3",
+    "esbuild": "^0.28.2",
+    "pyodide": "^0.26.0"
+  },
+  "dependencies": {
+    "@capacitor-community/bluetooth-le": "^9.0.0",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/camera": "^9.0.2",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/geolocation": "^9.0.1",
+    "@capacitor/ios": "^9.2.1",
+    "@capawesome/capacitor-file-picker": "^9.0.0"
+  }
+}

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <!--
+    CSP estricta (ver sección 16.4): todo es LOCAL, no se permite cargar
+    recursos remotos. 'wasm-unsafe-eval' es necesario para instanciar WebAssembly
+    (Pyodide). No se incluye 'unsafe-eval' de JS.
+  -->
+  <!-- 'wasm-unsafe-eval': necesario para WebAssembly (Pyodide). Los esquemas
+       capacitor:/https://localhost cubren el servidor local de Capacitor y las
+       URIs de archivos nativos (p. ej. fotos de la cámara) en dispositivo. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: capacitor: https://localhost; connect-src 'self' capacitor: https://localhost; object-src 'none'; base-uri 'self'" />
+  <title>PyMobile — Prueba de viabilidad (Fase 1)</title>
+  <link rel="stylesheet" href="./assets/bootstrap/css/bootstrap.min.css" />
+  <link rel="stylesheet" href="./assets/css/app.css" />
+</head>
+<body class="bg-body-tertiary">
+  <div class="container py-4" style="max-width: 640px;">
+    <header class="d-flex align-items-center justify-content-between mb-3">
+      <h1 class="h4 mb-0">PyMobile · Fase 1</h1>
+      <span id="status" class="badge text-bg-secondary">Iniciando Python…</span>
+    </header>
+
+    <p class="text-muted small">
+      Interfaz web local + Python (Pyodide/WASM) dentro de la WebView.
+      Funciona sin conexión; los datos se guardan en SQLite local.
+    </p>
+
+    <fieldset id="controls" disabled>
+      <div class="card mb-3">
+        <div class="card-header">Lógica Python local</div>
+        <div class="card-body">
+          <div class="input-group mb-2">
+            <input id="nameInput" class="form-control" placeholder="tu nombre" />
+            <button id="btnGreet" class="btn btn-primary">Saludar</button>
+          </div>
+          <button id="btnAdd" class="btn btn-outline-secondary btn-sm">Sumar en Python (20 + 22)</button>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header">Notas (SQLite persistente)</div>
+        <div class="card-body">
+          <div class="input-group mb-2">
+            <input id="noteInput" class="form-control" placeholder="escribe una nota…" />
+            <button id="btnAddNote" class="btn btn-success">Guardar</button>
+          </div>
+          <ul id="notes" class="list-group list-group-flush mb-2"></ul>
+          <div id="summary" class="small text-muted"></div>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header">Capacidades nativas (adaptadores)</div>
+        <div class="card-body">
+          <div class="d-flex flex-wrap gap-2 mb-2">
+            <button id="btnCamera" class="btn btn-outline-primary btn-sm">📷 Cámara</button>
+            <button id="btnGps" class="btn btn-outline-primary btn-sm">📍 Ubicación (GPS)</button>
+            <button id="btnFile" class="btn btn-outline-primary btn-sm">📄 Elegir archivo</button>
+            <button id="btnNfc" class="btn btn-outline-primary btn-sm">📡 Leer NFC</button>
+            <button id="btnBle" class="btn btn-outline-primary btn-sm">🔵 Escanear Bluetooth</button>
+          </div>
+          <div class="form-text">
+            Cada botón intenta el plugin nativo (Capacitor); si no, usa la API web;
+            si tampoco, informa que la capacidad requiere dispositivo.
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header">Eventos nativos guardados (SQLite)</div>
+        <div class="card-body">
+          <ul id="events" class="list-group list-group-flush small"></ul>
+          <div id="eventsEmpty" class="form-text">Aún no hay eventos. Usa las capacidades de arriba.</div>
+        </div>
+      </div>
+    </fieldset>
+
+    <!-- Input oculto para la ruta web de selección de archivos -->
+    <input id="filePicker" type="file" style="display:none" />
+
+    <div class="card">
+      <div class="card-header">Registro</div>
+      <pre id="log" class="card-body small mb-0" style="max-height: 200px; overflow:auto;"></pre>
+    </div>
+  </div>
+
+  <!-- Runtime Python LOCAL, luego el puente, luego la app -->
+  <!-- Plugins de Capacitor empaquetados (npm run bundle). En navegador exponen
+       la implementación web de cada plugin; en dispositivo, la nativa. -->
+  <script src="./assets/js/cap.bundle.js"></script>
+  <script src="./assets/pyodide/pyodide.js"></script>
+  <script src="./assets/js/bridge.js"></script>
+  <script src="./assets/js/device.js"></script>
+  <script src="./assets/js/app.js"></script>
+</body>
+</html>

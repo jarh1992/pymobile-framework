@@ -1,0 +1,10 @@
+/* Estilos mínimos de la demo. Bootstrap se carga localmente (no CDN). */
+#log {
+  background: #0b1021;
+  color: #c6e0ff;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.card-header { font-weight: 600; }
+body { -webkit-user-select: none; user-select: none; }
+input { user-select: text; }

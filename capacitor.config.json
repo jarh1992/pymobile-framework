@@ -1,0 +1,12 @@
+{
+  "appId": "com.example.pymobile.poc",
+  "appName": "PyMobile PoC",
+  "webDir": "web",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "Camera": {},
+    "Geolocation": {}
+  }
+}

@@ -1,0 +1,29 @@
+# Configuración de la app (esquema conceptual, alineado con la sección 9).
+# El CLI de PyMobile leería este archivo para construir y empaquetar.
+
+[app]
+name = "PyMobile PoC"
+id = "com.example.pymobile.poc"
+version = "0.0.1"
+
+[runtime]
+# Enfoque recomendado a validar en Fase 1 (sección 15.2).
+engine = "pyodide"          # alternativa: "chaquopy" (Android) + "cpython-ios"
+entry = "web/python/main.py"
+
+[web]
+dir = "web"
+index = "index.html"
+
+[offline]
+# Todo recurso debe estar empaquetado; prohibido depender de CDN.
+bundle_runtime = true
+bundle_assets = true
+
+[database]
+engine = "sqlite"
+path = "/data/app.db"       # montado sobre almacenamiento persistente local
+
+[native]
+# Capacidades probadas por el módulo `device` (adaptadores por plataforma).
+plugins = ["Camera", "Geolocation", "FilePicker", "NFC", "BluetoothLe"]

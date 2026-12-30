@@ -1,0 +1,30 @@
+node_modules/
+
+# Recursos generados (se reconstruyen con `npm run build`)
+web/assets/pyodide/
+web/assets/bootstrap/
+web/assets/js/cap.bundle.js
+
+# El proyecto android/ SÍ se versiona, pero no sus artefactos de compilación
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/capacitor.settings.gradle
+
+# iOS (cuando se genere en macOS): el proyecto se versiona, no sus dependencias
+ios/App/Pods/
+ios/App/public/
+
+# APK/paquetes compilados (son artefactos; se generan con el build)
+*.apk
+*.aab
+
+.DS_Store
+*.log
+
+# Python
+__pycache__/
+*.pyc

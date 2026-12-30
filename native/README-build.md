@@ -1,0 +1,115 @@
+# Integración de Capacitor y compilación a dispositivo
+
+Este proyecto **ya tiene la integración de Capacitor hecha**: dependencias
+instaladas, plugins empaquetados, plataforma **Android generada** y permisos
+declarados. Lo que falta es específico de cada máquina (SDK de Android para
+compilar; macOS + Xcode para iOS).
+
+## Estado actual (ya hecho en el repositorio)
+
+- Capacitor 9 instalado: `@capacitor/core`, `cli`, `android`, `ios`.
+- Plugins instalados y empaquetados (`src/cap-bundle.js` → `web/assets/js/cap.bundle.js`):
+  - `@capacitor/camera`, `@capacitor/geolocation`,
+    `@capawesome/capacitor-file-picker`, `@capacitor-community/bluetooth-le`.
+- `capacitor.config.json` configurado (webDir = `web`).
+- **Plataforma Android generada** (`android/`) con los 4 plugins detectados.
+- **Permisos ya declarados** en `android/app/src/main/AndroidManifest.xml`
+  (ubicación, cámara, Bluetooth LE, NFC).
+
+> ⚠️ **Node ≥ 24**: el CLI de Capacitor 9 lo exige. Comprueba con `node -v`.
+
+## Requisitos para COMPILAR (en tu máquina)
+
+- **Android:** Android Studio + SDK (define `ANDROID_HOME`/`local.properties`),
+  JDK 21. Google Play exige páginas de 16 KB (desde 2025-11-01): usar NDK y
+  herramientas al día.
+- **iOS:** macOS + Xcode + CocoaPods + cuenta de desarrollador para firmar.
+
+### Paquetes de SDK necesarios
+
+```
+platform-tools
+platforms;android-37.0      # Capacitor 9 exige compileSdk >= 37
+build-tools;37.0.0
+```
+
+> ⚠️ La API 37 se publica con **versiones menores** (`android-37.0`, `37.1`,
+> `37.2`). Instálala con Android Studio o con command-line tools recientes; el
+> `sdkmanager` clásico antiguo busca `platforms;android-37` (sin minor) y falla.
+> Este PoC se **compiló con éxito** (APK de debug de 25 MB) usando `android-37.0`.
+
+## Flujo de trabajo
+
+```bash
+# 1) Dependencias + recursos locales + bundle de plugins
+npm install
+npm run build          # = assets (Pyodide/Bootstrap/sqlite3) + bundle (plugins)
+
+# 2) Cada vez que cambie algo en web/ , copiar al proyecto nativo
+npx cap sync android   # copia web/ y actualiza plugins
+
+# 3) Compilar / ejecutar
+npx cap open android   # abre Android Studio (compilar y ejecutar en emulador/dispositivo)
+# o por línea de comandos, con el SDK configurado:
+cd android && ./gradlew assembleDebug
+```
+
+## iOS (pendiente, requiere macOS)
+
+La plataforma iOS **no** se generó aquí (necesita CocoaPods/macOS). En un Mac:
+
+```bash
+npx cap add ios
+npx cap sync ios
+npx cap open ios       # Xcode: firmar y ejecutar
+```
+
+Añadir en `ios/App/App/Info.plist` las descripciones de uso (obligatorias o la
+app es rechazada):
+
+```
+NSLocationWhenInUseUsageDescription  -> "Usamos tu ubicación para…"
+NSCameraUsageDescription             -> "Usamos la cámara para…"
+NSBluetoothAlwaysUsageDescription    -> "Usamos Bluetooth para…"
+NFCReaderUsageDescription            -> "Usamos NFC para…"
+```
+
+iOS: NFC requiere *entitlement* de Core NFC y cuenta de desarrollador de pago;
+Web NFC/Web Bluetooth **no** existen en Safari/iOS, por lo que allí es
+obligatorio el plugin nativo.
+
+## Estado de las capacidades por plugin
+
+| Capacidad | Plugin | Estado |
+|-----------|--------|--------|
+| Cámara    | `@capacitor/camera` | ✅ instalado y cableado |
+| GPS       | `@capacitor/geolocation` | ✅ instalado y cableado |
+| Archivos  | `@capawesome/capacitor-file-picker` | ✅ instalado y cableado |
+| Bluetooth | `@capacitor-community/bluetooth-le` | ✅ instalado y cableado |
+| **NFC**   | — | ⚠️ **sin plugin libre compatible con Capacitor 9** |
+
+### Nota sobre NFC
+
+Al momento de escribir, no hay un plugin NFC gratuito que declare compatibilidad
+con Capacitor 9 (el de la comunidad llega hasta `@capacitor/core < 9.0.0`).
+Opciones:
+1. Esperar/usar un plugin que soporte v9.
+2. Fijar Capacitor a la v8 si NFC es imprescindible ya.
+3. Escribir un plugin nativo mínimo de NFC (Android: `NfcAdapter`; iOS: Core NFC).
+
+`device.js` ya detecta Web NFC (`NDEFReader`, solo Android/Chrome) y cualquier
+plugin NFC que se registre; mientras tanto degrada con un mensaje claro.
+
+## Qué medir en el dispositivo (criterios go/no-go, sección 17)
+
+- **Tamaño final** del APK/IPA (el runtime WASM pesa ~15 MB).
+- **Arranque en frío** en un teléfono de gama media (no solo en emulador).
+- **Suspender/reanudar**: que la WebView y el estado de Python sobrevivan.
+- **Modo avión**: abrir sin red y comprobar todas las funciones locales.
+- **Permisos**: flujo de solicitud correcto por plataforma.
+
+## Nota de cumplimiento (Apple 2.5.2)
+
+Todo el código Python viaja **dentro** del paquete (en `assets/public/python/` y
+el runtime en `assets/public/assets/pyodide/`). No descargar ni ejecutar código
+Python obtenido por red tras la revisión.
