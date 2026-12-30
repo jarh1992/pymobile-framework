@@ -1,0 +1,142 @@
+# PyMobile Framework — contexto para Claude Code
+
+> Este archivo se carga automáticamente al iniciar Claude Code en el repo.
+> Resume el proyecto, las decisiones ya tomadas, los hallazgos técnicos (para
+> no re-descubrirlos) y lo que falta. Documentación extensa: `README.md`,
+> `RESULTADOS-FASE1.md`, `native/README-build.md`, `docs/`.
+
+## Qué es
+
+PyMobile busca ser un framework para crear **apps móviles autónomas (Android/iOS)**
+con **interfaz web** (HTML/CSS/Bootstrap/JS) y **lógica de negocio en Python**,
+que funcionan **offline** y **sin servidor**. Objetivo rector: generar apps
+autónomas, no páginas web empaquetadas.
+
+**Este repo es un prototipo de viabilidad (Fase 1), NO el framework completo.**
+Prueba que el enfoque es posible y compila en Android.
+
+## Decisión de arquitectura (ya tomada)
+
+Enfoque elegido: **Pyodide / WASM** — CPython compilado a WebAssembly corre
+DENTRO de la WebView. Esto colapsa en una sola pieza las tres partes difíciles
+de la arquitectura original (WebView + runtime Python nativo + puente). Un mismo
+artefacto sirve a Android e iOS; el acceso nativo va por plugins de Capacitor.
+
+**Plan B** (si el peso/arranque/paquetes nativos lo exigen): CPython nativo con
+**Chaquopy en Android** + **soporte oficial de Python en iOS**. Documentado,
+no implementado.
+
+## Estado actual
+
+- ✅ Python (Pyodide/WASM) offline en WebView; SQLite persistente (IDBFS).
+- ✅ Puente JS↔Python con lista blanca de métodos y formato de error único.
+- ✅ Módulo `device`: cámara, GPS y archivos funcionando; NFC/BLE con degradación.
+- ✅ APK de debug compilado (**25 MB**) con todo el código empaquetado.
+- ✅ Arnés de medición (Playwright) y pruebas de la lógica Python (escritorio).
+
+### Limitaciones conocidas / TODO
+- **NFC:** no hay plugin libre compatible con Capacitor 9. Opciones: esperar un
+  plugin v9, fijar Capacitor a v8, o escribir un plugin nativo mínimo.
+- **Bluetooth LE:** requiere solicitud de permisos en runtime y un contexto de
+  escaneo real; pendiente de afinar en dispositivo.
+- **Medición en dispositivo real** (arranque en frío, suspender/reanudar, modo
+  avión) pendiente; lo medido hasta ahora es en escritorio (piso, no techo).
+- **iOS** no generado (requiere macOS + Xcode + CocoaPods).
+
+## Mapa del repositorio
+
+```
+web/                      # lo que se empaqueta en la app (webDir de Capacitor)
+  index.html              # UI + CSP
+  python/                 # lógica Python (corre en Pyodide)
+    services.py           #   lógica PURA, testeable en escritorio
+    db.py                 #   SQLite (notas + device_events)
+    main.py               #   CONTRATO del puente: dispatch + lista blanca
+  assets/js/
+    bridge.js             # carga Pyodide, monta SQLite (IDBFS), expone PyMobile.call
+    device.js             # adaptadores: cámara, GPS, archivos, NFC, Bluetooth
+    app.js                # UI
+    cap.bundle.js         # (GENERADO) plugins de Capacitor empaquetados
+src/cap-bundle.js         # entrada esbuild que importa y expone los plugins
+scripts/
+  fetch-pyodide.mjs       # descarga runtime + bootstrap + sqlite3 a web/assets (local)
+  measure.mjs             # mide arranque/persistencia/capacidades/peso (Playwright)
+tests/test_services.py    # pruebas de la lógica Python con CPython de escritorio
+native/README-build.md    # build a dispositivo, permisos, estado por plugin
+android/                  # proyecto Android generado (permisos ya puestos)
+docs/                     # documento de fundamentación + anexo de análisis
+pymobile.toml             # config conceptual de la app
+```
+
+**Recursos NO versionados** (se regeneran): `node_modules/`, `web/assets/pyodide/`,
+`web/assets/bootstrap/`, `web/assets/js/cap.bundle.js`, `*.apk`, salidas de build.
+
+## Cómo construir y probar
+
+```bash
+npm install
+npm run build          # recursos locales (Pyodide/Bootstrap/sqlite3) + bundle de plugins
+npm run measure        # medición automatizada en Chromium headless
+npm run serve          # abre http://localhost:8000 en el navegador
+npm run test:py        # pruebas de la lógica Python (sin navegador)
+```
+
+### Requisitos reales del entorno (gotchas confirmados)
+- **Node ≥ 24** SOLO para el CLI de Capacitor 9 (`npx cap …`). El navegador/medición van con Node 18+.
+- **JDK 21** + **Gradle** para compilar Android.
+- **Android SDK:** `platform-tools`, `platforms;android-37.0`, `build-tools;37.0.0`.
+  - API 37 se publica con **versiones menores** (`android-37.0`); el `sdkmanager`
+    clásico antiguo busca `android-37` (sin minor) y falla. Usar Android Studio
+    o command-line tools recientes.
+  - **Capacitor 9 exige compileSdk ≥ 37** (36 no basta; lo rechaza el build).
+
+### Build a dispositivo
+```bash
+npm run build
+npx cap sync android   # copia web/ al proyecto Android (Node ≥ 24)
+npx cap open android   # Android Studio → compilar/ejecutar
+cd android && ./gradlew assembleDebug   # APK en app/build/outputs/apk/debug/
+```
+
+## Hallazgos técnicos (NO re-descubrir)
+
+1. **`sqlite3` no está en la stdlib base de Pyodide**: es un paquete aparte
+   (`sqlite3-*.zip`) que hay que empaquetar localmente y cargar con
+   `loadPackage("sqlite3")`. Generaliza: toda dependencia no-pura debe existir
+   como wheel WASM y viajar dentro de la app.
+2. **El puente debe ser seguro ante concurrencia**: NO usar variables globales
+   compartidas para pasar argumentos (dos llamadas solapadas se pisan). Se llama
+   a `dispatch` por referencia directa (atómico desde JS). Ver `bridge.js`.
+3. **Persistencia de SQLite**: el FS de Pyodide se monta sobre **IndexedDB
+   (IDBFS)** y se sincroniza tras escrituras; así sobrevive a recargas/cierres.
+4. **Cumplimiento de tiendas**: todo el código Python viaja DENTRO del paquete
+   (Apple 2.5.2). Nada de descargar/ejecutar código Python por red tras la
+   revisión. Google Play exige páginas de 16 KB (Chaquopy ≥ v17 si se usa).
+
+## Contrato del puente JS↔Python
+
+- Definido en `web/python/main.py` (dict `HANDLERS` + `dispatch`).
+- Desde JS: `await window.PyMobile.call(metodo, params)` → resuelve con `data`
+  o rechaza con `Error {code, message, detail}`.
+- Solo métodos en la lista blanca; solo datos JSON-serializables; validación en
+  Python antes de tocar lógica/datos.
+- Métodos actuales: `app.ping`, `demo.greet`, `demo.add`, `notes.add`,
+  `notes.list`, `notes.summary`, `device.event`, `device.events`.
+
+## Próximos pasos sugeridos (roadmap)
+
+1. **Dispositivo real**: instalar el APK y medir arranque en frío, suspender/
+   reanudar, modo avión, flujo de permisos.
+2. **Bluetooth LE**: implementar solicitud de permisos en runtime + escaneo real.
+3. **NFC**: decidir entre esperar plugin v9 / fijar Capacitor v8 / plugin propio.
+4. **iOS**: generar en macOS (`npx cap add ios`), Info.plist con usage descriptions.
+5. Empezar el **framework por módulos** (core, ui, runtime, auth, database, api,
+   notifications, device, build, cli) descrito en `docs/`, sobre esta base ya validada.
+
+## Convenciones
+
+- Mantener la **lógica Python pura** en `services.py` (testeable sin navegador).
+- Tras cambios en `web/`, correr `npm run build` y `npx cap sync android`.
+- No versionar recursos generados ni secretos. No incrustar claves de servidor
+  en el paquete móvil.
+- Idioma del proyecto: español (documentación y comentarios).
