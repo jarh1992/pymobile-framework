@@ -10,9 +10,10 @@ compilar; macOS + Xcode para iOS).
 - Capacitor 9 instalado: `@capacitor/core`, `cli`, `android`, `ios`.
 - Plugins instalados y empaquetados (`src/cap-bundle.js` → `web/assets/js/cap.bundle.js`):
   - `@capacitor/camera`, `@capacitor/geolocation`,
-    `@capawesome/capacitor-file-picker`, `@capacitor-community/bluetooth-le`.
+    `@capawesome/capacitor-file-picker`, `@capacitor-community/bluetooth-le`,
+    `@capgo/capacitor-nfc`.
 - `capacitor.config.json` configurado (webDir = `web`).
-- **Plataforma Android generada** (`android/`) con los 4 plugins detectados.
+- **Plataforma Android generada** (`android/`) con los 5 plugins detectados.
 - **Permisos ya declarados** en `android/app/src/main/AndroidManifest.xml`
   (ubicación, cámara, Bluetooth LE, NFC).
 
@@ -86,7 +87,7 @@ obligatorio el plugin nativo.
 | GPS       | `@capacitor/geolocation` | ✅ instalado y cableado |
 | Archivos  | `@capawesome/capacitor-file-picker` | ✅ instalado y cableado |
 | Bluetooth | `@capacitor-community/bluetooth-le` | ✅ funcionando en dispositivo (ver nota BLE) |
-| **NFC**   | — | ⚠️ **sin plugin libre compatible con Capacitor 9** |
+| NFC       | `@capgo/capacitor-nfc` | ✅ funcionando en dispositivo (ver nota NFC) |
 
 ### Nota sobre Bluetooth LE (causa raíz del fallo en dispositivo)
 
@@ -110,17 +111,27 @@ Recuerda: los permisos `BLUETOOTH_SCAN`/`BLUETOOTH_CONNECT` son de **runtime** e
 API 31+; el plugin los solicita ("Dispositivos cercanos") al llamar a
 `requestLEScan`. Tras tocar `device.js`: `npx cap sync android` y recompilar.
 
-### Nota sobre NFC
+### Nota sobre NFC (resuelto con plugin nativo)
 
-Al momento de escribir, no hay un plugin NFC gratuito que declare compatibilidad
-con Capacitor 9 (el de la comunidad llega hasta `@capacitor/core < 9.0.0`).
-Opciones:
-1. Esperar/usar un plugin que soporte v9.
-2. Fijar Capacitor a la v8 si NFC es imprescindible ya.
-3. Escribir un plugin nativo mínimo de NFC (Android: `NfcAdapter`; iOS: Core NFC).
+**Web NFC NO sirve dentro de la WebView.** La WebView de Capacitor expone la
+interfaz `NDEFReader` y `scan()` se ejecuta, pero **deniega el permiso de NFC sin
+diálogo** ("NFC permission request denied"): las peticiones de permiso web en
+WebView pasan por `WebChromeClient.onPermissionRequest()`, que solo gestiona
+audio/vídeo/MIDI/DRM — NFC no está en esa lista. Web NFC solo funciona al servir
+la app en el navegador Chrome de Android, no empaquetada.
 
-`device.js` ya detecta Web NFC (`NDEFReader`, solo Android/Chrome) y cualquier
-plugin NFC que se registre; mientras tanto degrada con un mensaje claro.
+**Solución adoptada:** plugin nativo **`@capgo/capacitor-nfc` v9** (compatible con
+Capacitor 9; Android usa `NfcAdapter` en reader mode, iOS Core NFC). Lectura por
+eventos: `startScanning()` + `addListener("nfcEvent", …)`. Verificado en Android
+físico (lee UID y, si existen, registros NDEF).
+
+- **Android:** solo requiere `android.permission.NFC` en el manifest (ya está).
+  Es permiso **normal**, concedido en la instalación → sin solicitud en runtime.
+- **iOS:** añadir `NFCReaderUsageDescription` al `Info.plist` y el entitlement de
+  Core NFC (`com.apple.developer.nfc.readersession.formats`).
+
+`device.js` (`nfcRead`) usa el plugin cuando `isNative()`, y deja Web NFC solo
+como ruta de navegador.
 
 ## Qué medir en el dispositivo (criterios go/no-go, sección 17)
 

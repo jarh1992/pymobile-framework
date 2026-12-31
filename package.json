@@ -25,6 +25,7 @@
     "@capacitor/core": "^9.2.1",
     "@capacitor/geolocation": "^9.0.1",
     "@capacitor/ios": "^9.2.1",
-    "@capawesome/capacitor-file-picker": "^9.0.0"
+    "@capawesome/capacitor-file-picker": "^9.0.0",
+    "@capgo/capacitor-nfc": "^9.0.2"
   }
 }

@@ -18,6 +18,42 @@
   const ok = (kind, via, data) => ({ ok: true, kind, via, data });
   const no = (kind, reason) => ({ ok: false, kind, reason });
 
+  // --- Helpers NDEF (decodifican los registros que entrega el plugin NFC) ---
+  const bytesToStr = (bytes) => {
+    try { return new TextDecoder("utf-8").decode(new Uint8Array(bytes || [])); }
+    catch (_) { return null; }
+  };
+  const bytesToHex = (bytes) => (bytes || []).map((b) => b.toString(16).padStart(2, "0")).join(":");
+
+  // Prefijos de URI del estándar NFC Forum (los más comunes; resto -> "").
+  const URI_PREFIXES = [
+    "", "http://www.", "https://www.", "http://", "https://", "tel:", "mailto:",
+    "ftp://anonymous:anonymous@", "ftp://ftp.", "ftps://", "sftp://", "smb://",
+    "nfs://", "ftp://", "dav://", "news:", "telnet://", "imap:", "rtsp://",
+    "urn:", "pop:", "sip:", "sips:", "tftp:", "btspp://", "btl2cap://", "btgoep://",
+    "tcpobex://", "irdaobex://", "file://", "urn:epc:id:", "urn:epc:tag:",
+    "urn:epc:pat:", "urn:epc:raw:", "urn:epc:", "urn:nfc:",
+  ];
+
+  // Convierte un registro NDEF (bytes) a algo legible. Best-effort.
+  function mapNdefRecord(rec) {
+    const typeStr = bytesToStr(rec.type);
+    let text = null;
+    try {
+      if (rec.tnf === 1 && typeStr === "T") {
+        // Registro de texto: [estado][lang][texto]; bits 0-5 del estado = long. idioma.
+        const langLen = (rec.payload[0] || 0) & 0x3f;
+        text = bytesToStr(rec.payload.slice(1 + langLen));
+      } else if (rec.tnf === 1 && typeStr === "U") {
+        // Registro URI: [codigo-prefijo][resto].
+        text = (URI_PREFIXES[rec.payload[0]] || "") + bytesToStr(rec.payload.slice(1));
+      } else {
+        text = bytesToStr(rec.payload);
+      }
+    } catch (_) { text = null; }
+    return { tnf: rec.tnf, type: typeStr, text };
+  }
+
   async function persist(kind, data) {
     try {
       if (window.PyMobile && window.PyMobile.ready) {
@@ -94,17 +130,100 @@
   }
 
   // ---------------------------------------------------------------- NFC ----
-  async function nfcRead() {
-    // No hay plugin NFC libre compatible con Capacitor 9 (ver README). Si en el
-    // futuro se añade uno, quedará registrado y se detecta aquí.
-    const avail = window.CapCore && window.CapCore.isPluginAvailable;
-    if (avail && (window.CapCore.isPluginAvailable("Nfc") || window.CapCore.isPluginAvailable("NFC"))) {
-      return no("nfc", "Plugin NFC presente: acerca una etiqueta (no simulable aquí).");
+  // Lectura real de etiquetas NFC. Dos rutas:
+  //   1) DISPOSITIVO: plugin nativo @capgo/capacitor-nfc (Android NfcAdapter /
+  //      iOS Core NFC). Es la ruta válida dentro de la app empaquetada.
+  //   2) NAVEGADOR: Web NFC (NDEFReader), SOLO en Chrome de Android al servir la
+  //      app. NO funciona dentro de la WebView de Capacitor (la WebView deniega
+  //      el permiso de NFC sin diálogo); por eso para la app usamos el plugin.
+  // El permiso Android NFC es "normal" (concedido en la instalación por el
+  // manifest), así que no hay solicitud en runtime.
+  async function nfcRead(opts) {
+    opts = opts || {};
+
+    // --- Ruta 1: plugin nativo (dispositivo) ---
+    if (isNative() && P().CapacitorNfc) {
+      const Nfc = P().CapacitorNfc;
+      let listener = null;
+      let timer = null;
+      try {
+        const { supported } = await Nfc.isSupported();
+        if (!supported) return no("nfc", "El dispositivo no tiene hardware NFC.");
+        const { status } = await Nfc.getStatus();
+        if (status !== "NFC_OK") {
+          return no("nfc", status === "NFC_DISABLED"
+            ? "NFC está desactivado; actívalo en los ajustes del sistema."
+            : "NFC no disponible (" + status + ").");
+        }
+
+        const result = await new Promise((resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("tiempo agotado: no se acercó ninguna etiqueta.")),
+            opts.timeoutMs || 15000
+          );
+          Nfc.addListener("nfcEvent", (event) => {
+            const tag = (event && event.tag) || {};
+            resolve({
+              serialNumber: (tag.id && tag.id.length) ? bytesToHex(tag.id) : null,
+              tagType: tag.type || null,
+              techTypes: tag.techTypes || [],
+              records: (tag.ndefMessage || []).map(mapNdefRecord),
+            });
+          }).then((h) => { listener = h; }).catch(reject);
+          Nfc.startScanning().catch(reject);
+        });
+
+        await persist("nfc", result);
+        return ok("nfc", "capacitor", result);
+      } catch (e) {
+        return no("nfc", "NFC: " + (e && (e.message || e.code) || e));
+      } finally {
+        if (timer) clearTimeout(timer);
+        if (listener) { try { await listener.remove(); } catch (_) {} }
+        try { await Nfc.stopScanning(); } catch (_) {}
+      }
     }
-    if ("NDEFReader" in window) {
-      return no("nfc", "Web NFC disponible (Android/Chrome): requiere gesto del usuario para escanear.");
+
+    // --- Ruta 2: Web NFC (solo navegador Chrome de Android) ---
+    // IMPORTANTE: `scan()` exige activación por gesto; la UI invoca nfcRead en el
+    // click, así que NO se pone ningún `await` antes de llamarlo.
+    if (typeof NDEFReader !== "undefined") {
+      try {
+        const reader = new NDEFReader();
+        const ctrl = new AbortController();
+        const result = await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            ctrl.abort();
+            reject(new Error("tiempo agotado: no se acercó ninguna etiqueta."));
+          }, opts.timeoutMs || 15000);
+          reader.onreadingerror = () => {
+            clearTimeout(timer); ctrl.abort();
+            reject(new Error("no se pudo leer la etiqueta; acércala bien al lector."));
+          };
+          reader.onreading = (event) => {
+            clearTimeout(timer); ctrl.abort();
+            const records = [];
+            for (const rec of event.message.records) {
+              let value = null;
+              try {
+                value = new TextDecoder(rec.encoding || "utf-8").decode(rec.data);
+              } catch (_) { value = null; }
+              records.push({ recordType: rec.recordType, mediaType: rec.mediaType || null, text: value });
+            }
+            resolve({ serialNumber: event.serialNumber || null, records });
+          };
+          reader.scan({ signal: ctrl.signal }).catch((e) => { clearTimeout(timer); reject(e); });
+        });
+        await persist("nfc", result);
+        return ok("nfc", "web-nfc", result);
+      } catch (e) {
+        return no("nfc", "NFC (Web NFC): " + (e && (e.message || e.name) || e) +
+          " — dentro de la app usa el plugin nativo; Web NFC solo va en Chrome.");
+      }
     }
-    return no("nfc", "NFC requiere dispositivo + plugin compatible con Capacitor 9 (ver native/README-build.md).");
+
+    // --- Ruta 3: sin NFC disponible ---
+    return no("nfc", "NFC no disponible: sin plugin nativo ni Web NFC (ver native/README-build.md).");
   }
 
   // ------------------------------------------------------------ BLUETOOTH ----
