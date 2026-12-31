@@ -33,14 +33,19 @@ no implementado.
 - ✅ Módulo `device`: cámara, GPS y archivos funcionando; NFC/BLE con degradación.
 - ✅ APK de debug compilado (**25 MB**) con todo el código empaquetado.
 - ✅ Arnés de medición (Playwright) y pruebas de la lógica Python (escritorio).
+- ✅ **Probado en Android físico**: Python/Pyodide, SQLite, cámara, GPS, archivos
+  y **Bluetooth LE** funcionan en dispositivo real. Solo NFC queda pendiente.
 
 ### Limitaciones conocidas / TODO
-- **NFC:** no hay plugin libre compatible con Capacitor 9. Opciones: esperar un
-  plugin v9, fijar Capacitor a v8, o escribir un plugin nativo mínimo.
-- **Bluetooth LE:** requiere solicitud de permisos en runtime y un contexto de
-  escaneo real; pendiente de afinar en dispositivo.
-- **Medición en dispositivo real** (arranque en frío, suspender/reanudar, modo
-  avión) pendiente; lo medido hasta ahora es en escritorio (piso, no techo).
+- **NFC:** no funcionó en dispositivo real. No hay plugin libre compatible con
+  Capacitor 9. Opciones: esperar un plugin v9, fijar Capacitor a v8, o escribir
+  un plugin nativo mínimo.
+- **Bluetooth LE:** ✅ **funcionando en dispositivo real**. Falló al principio por
+  la inconsistencia `neverForLocation`; corregido con
+  `initialize({ androidNeverForLocation: true })` (ver hallazgo técnico #5).
+- **Medición en dispositivo real:** ✅ hecha en un Android físico (lo esencial
+  funciona). Falta aún cuantificar arranque en frío, suspender/reanudar y modo
+  avión con números concretos; lo del arnés automatizado sigue siendo escritorio.
 - **iOS** no generado (requiere macOS + Xcode + CocoaPods).
 
 ## Mapa del repositorio
@@ -112,6 +117,17 @@ cd android && ./gradlew assembleDebug   # APK en app/build/outputs/apk/debug/
 4. **Cumplimiento de tiendas**: todo el código Python viaja DENTRO del paquete
    (Apple 2.5.2). Nada de descargar/ejecutar código Python por red tras la
    revisión. Google Play exige páginas de 16 KB (Chaquopy ≥ v17 si se usa).
+5. **BLE y `neverForLocation` (causa del fallo de Bluetooth en dispositivo)**:
+   el manifest declara `BLUETOOTH_SCAN` con `android:usesPermissionFlags="neverForLocation"`,
+   PERO el plugin `@capacitor-community/bluetooth-le` v9 debe inicializarse en
+   consecuencia: `BleClient.initialize({ androidNeverForLocation: true })`. Si se
+   llama a `initialize()` sin esa opción, el plugin exige además
+   `ACCESS_FINE_LOCATION` (que el manifest declaró que NO se deriva del escaneo)
+   y el escaneo **falla o vuelve vacío** en Android 12+ (API 31+). La bandera del
+   manifest y la opción del `initialize` DEBEN coincidir. Además: comprobar
+   `isEnabled()` antes de escanear (si el BT está apagado, falla sin explicación)
+   y no confiar en `e.message` para el error (suele venir `undefined`; usar
+   `e.message || e.code`). Ver `web/assets/js/device.js` (`bleScan`).
 
 ## Contrato del puente JS↔Python
 
@@ -125,10 +141,10 @@ cd android && ./gradlew assembleDebug   # APK en app/build/outputs/apk/debug/
 
 ## Próximos pasos sugeridos (roadmap)
 
-1. **Dispositivo real**: instalar el APK y medir arranque en frío, suspender/
-   reanudar, modo avión, flujo de permisos.
-2. **Bluetooth LE**: implementar solicitud de permisos en runtime + escaneo real.
-3. **NFC**: decidir entre esperar plugin v9 / fijar Capacitor v8 / plugin propio.
+1. **NFC**: único módulo pendiente → decidir entre esperar plugin v9 /
+   fijar Capacitor v8 / plugin propio. Prioridad alta.
+2. **Números de dispositivo**: cuantificar arranque en frío, suspender/reanudar y
+   modo avión con medidas concretas (hasta ahora solo validación cualitativa).
 4. **iOS**: generar en macOS (`npx cap add ios`), Info.plist con usage descriptions.
 5. Empezar el **framework por módulos** (core, ui, runtime, auth, database, api,
    notifications, device, build, cli) descrito en `docs/`, sobre esta base ya validada.

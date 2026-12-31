@@ -112,18 +112,31 @@
     opts = opts || {};
     if (isNative() && P().BleClient) {
       try {
-        await P().BleClient.initialize();
-        const devices = [];
-        await P().BleClient.requestLEScan({}, (res) => {
-          if (res && res.device) devices.push(res.device.deviceId);
+        // El manifest declara BLUETOOTH_SCAN con `neverForLocation`; para que
+        // el plugin NO exija además ACCESS_FINE_LOCATION hay que inicializar con
+        // androidNeverForLocation:true. Si no coinciden, el escaneo falla o
+        // vuelve vacío en Android 12+ (API 31+). Esta era la causa del fallo.
+        await P().BleClient.initialize({ androidNeverForLocation: true });
+
+        // El adaptador debe estar encendido; si no, el escaneo falla sin
+        // explicación. Los permisos BLUETOOTH_SCAN/CONNECT (runtime en API 31+)
+        // los solicita el propio plugin al llamar a requestLEScan.
+        const enabled = await P().BleClient.isEnabled();
+        if (!enabled) {
+          return no("ble", "El Bluetooth está apagado. Actívalo e inténtalo de nuevo.");
+        }
+
+        const seen = new Map();
+        await P().BleClient.requestLEScan({ allowDuplicates: false }, (res) => {
+          if (res && res.device) seen.set(res.device.deviceId, res.device.name || null);
         });
-        await new Promise((r) => setTimeout(r, opts.timeoutMs || 2500));
+        await new Promise((r) => setTimeout(r, opts.timeoutMs || 4000));
         await P().BleClient.stopLEScan();
-        const data = { devices: devices.length };
+        const data = { devices: seen.size };
         await persist("ble", data);
         return ok("ble", "capacitor", data);
       } catch (e) {
-        return no("ble", "BLE no disponible: " + e.message);
+        return no("ble", "BLE falló: " + (e && (e.message || e.code) || e));
       }
     }
     if (navigator.bluetooth) {

@@ -85,8 +85,30 @@ obligatorio el plugin nativo.
 | Cámara    | `@capacitor/camera` | ✅ instalado y cableado |
 | GPS       | `@capacitor/geolocation` | ✅ instalado y cableado |
 | Archivos  | `@capawesome/capacitor-file-picker` | ✅ instalado y cableado |
-| Bluetooth | `@capacitor-community/bluetooth-le` | ✅ instalado y cableado |
+| Bluetooth | `@capacitor-community/bluetooth-le` | ✅ funcionando en dispositivo (ver nota BLE) |
 | **NFC**   | — | ⚠️ **sin plugin libre compatible con Capacitor 9** |
+
+### Nota sobre Bluetooth LE (causa raíz del fallo en dispositivo)
+
+El escaneo BLE fallaba en Android físico (12+/API 31+) y la causa **no eran los
+permisos del manifest** (están bien declarados), sino una inconsistencia entre
+el manifest y la inicialización del plugin:
+
+- El manifest declara `BLUETOOTH_SCAN` con `android:usesPermissionFlags="neverForLocation"`.
+- Por tanto el plugin **debe** inicializarse con esa misma intención:
+  `BleClient.initialize({ androidNeverForLocation: true })`.
+- Con `initialize()` a secas, el plugin exige además `ACCESS_FINE_LOCATION` —que
+  el manifest declaró que NO se deriva del escaneo— y el escaneo falla o vuelve
+  vacío. **La bandera del manifest y la opción del `initialize` deben coincidir.**
+
+Corregido en `web/assets/js/device.js` (`bleScan`), que además:
+- comprueba `BleClient.isEnabled()` antes de escanear (si el BT está apagado, da
+  un mensaje claro en lugar de fallar en silencio);
+- reporta el error con `e.message || e.code` (antes salía `undefined`).
+
+Recuerda: los permisos `BLUETOOTH_SCAN`/`BLUETOOTH_CONNECT` son de **runtime** en
+API 31+; el plugin los solicita ("Dispositivos cercanos") al llamar a
+`requestLEScan`. Tras tocar `device.js`: `npx cap sync android` y recompilar.
 
 ### Nota sobre NFC
 
