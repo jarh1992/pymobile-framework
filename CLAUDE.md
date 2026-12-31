@@ -30,16 +30,16 @@ no implementado.
 
 - ✅ Python (Pyodide/WASM) offline en WebView; SQLite persistente (IDBFS).
 - ✅ Puente JS↔Python con lista blanca de métodos y formato de error único.
-- ✅ Módulo `device`: cámara, GPS y archivos funcionando; NFC/BLE con degradación.
+- ✅ Módulo `device`: cámara, GPS, archivos, Bluetooth LE y NFC funcionando.
 - ✅ APK de debug compilado (**25 MB**) con todo el código empaquetado.
 - ✅ Arnés de medición (Playwright) y pruebas de la lógica Python (escritorio).
-- ✅ **Probado en Android físico**: Python/Pyodide, SQLite, cámara, GPS, archivos
-  y **Bluetooth LE** funcionan en dispositivo real. Solo NFC queda pendiente.
+- ✅ **Probado en Android físico**: Python/Pyodide, SQLite, cámara, GPS, archivos,
+  **Bluetooth LE** y **NFC** funcionan en dispositivo real.
 
 ### Limitaciones conocidas / TODO
-- **NFC:** no funcionó en dispositivo real. No hay plugin libre compatible con
-  Capacitor 9. Opciones: esperar un plugin v9, fijar Capacitor a v8, o escribir
-  un plugin nativo mínimo.
+- **NFC:** ✅ **funcionando en dispositivo real** (lee UID + registros NDEF).
+  Resuelto con el plugin nativo **`@capgo/capacitor-nfc`** (compatible con
+  Capacitor 9). Web NFC NO sirve dentro de la WebView (ver hallazgo técnico #6).
 - **Bluetooth LE:** ✅ **funcionando en dispositivo real**. Falló al principio por
   la inconsistencia `neverForLocation`; corregido con
   `initialize({ androidNeverForLocation: true })` (ver hallazgo técnico #5).
@@ -128,6 +128,18 @@ cd android && ./gradlew assembleDebug   # APK en app/build/outputs/apk/debug/
    `isEnabled()` antes de escanear (si el BT está apagado, falla sin explicación)
    y no confiar en `e.message` para el error (suele venir `undefined`; usar
    `e.message || e.code`). Ver `web/assets/js/device.js` (`bleScan`).
+6. **NFC: Web NFC NO funciona dentro de la WebView (usar plugin nativo)**. La
+   WebView de Capacitor *expone* la interfaz `NDEFReader` (existe y `scan()` se
+   ejecuta), pero **deniega el permiso de NFC sin diálogo** ("NFC permission
+   request denied"): las peticiones de permiso web en WebView pasan por
+   `WebChromeClient.onPermissionRequest()`, que solo gestiona audio/vídeo/MIDI/
+   DRM — NFC no está en esa lista. Web NFC solo sirve al servir la app en Chrome
+   de Android, no empaquetada. Solución adoptada: plugin nativo
+   **`@capgo/capacitor-nfc` v9** (Android `NfcAdapter` reader mode; iOS Core NFC).
+   Lectura por eventos: `startScanning()` + `addListener("nfcEvent", …)`. El
+   permiso `android.permission.NFC` es **normal** (concedido en la instalación por
+   el manifest), por eso NO hay solicitud en runtime. `device.js` (`nfcRead`) usa
+   el plugin si `isNative()`, y Web NFC solo como ruta de navegador.
 
 ## Contrato del puente JS↔Python
 
@@ -141,12 +153,13 @@ cd android && ./gradlew assembleDebug   # APK en app/build/outputs/apk/debug/
 
 ## Próximos pasos sugeridos (roadmap)
 
-1. **NFC**: único módulo pendiente → decidir entre esperar plugin v9 /
-   fijar Capacitor v8 / plugin propio. Prioridad alta.
-2. **Números de dispositivo**: cuantificar arranque en frío, suspender/reanudar y
+Todas las capacidades nativas del PoC están validadas en dispositivo. Pendiente:
+
+1. **Números de dispositivo**: cuantificar arranque en frío, suspender/reanudar y
    modo avión con medidas concretas (hasta ahora solo validación cualitativa).
-4. **iOS**: generar en macOS (`npx cap add ios`), Info.plist con usage descriptions.
-5. Empezar el **framework por módulos** (core, ui, runtime, auth, database, api,
+2. **iOS**: generar en macOS (`npx cap add ios`), Info.plist con usage descriptions
+   (incluido `NFCReaderUsageDescription`); NFC requiere entitlement de Core NFC.
+3. Empezar el **framework por módulos** (core, ui, runtime, auth, database, api,
    notifications, device, build, cli) descrito en `docs/`, sobre esta base ya validada.
 
 ## Convenciones

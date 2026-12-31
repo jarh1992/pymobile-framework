@@ -13,6 +13,7 @@ import { Camera } from "@capacitor/camera";
 import { Geolocation } from "@capacitor/geolocation";
 import { FilePicker } from "@capawesome/capacitor-file-picker";
 import { BleClient } from "@capacitor-community/bluetooth-le";
+import { CapacitorNfc } from "@capgo/capacitor-nfc";
 
 window.CapCore = {
   isNativePlatform: () => Capacitor.isNativePlatform(),
@@ -20,7 +21,8 @@ window.CapCore = {
   isPluginAvailable: (n) => Capacitor.isPluginAvailable(n),
 };
 
-window.Cap = { Camera, Geolocation, FilePicker, BleClient };
+window.Cap = { Camera, Geolocation, FilePicker, BleClient, CapacitorNfc };
 
-// NFC: no hay plugin libre compatible con Capacitor 9 al momento de escribir.
-// Ver native/README-build.md. device.js detecta Web NFC / plugin si aparece.
+// NFC: plugin nativo @capgo/capacitor-nfc (compatible con Capacitor 9).
+// Android usa NfcAdapter (reader mode); iOS, Core NFC. No existe en web: ahí
+// device.js recurre a Web NFC (solo navegador Chrome, no dentro de la WebView).
